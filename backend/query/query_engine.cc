@@ -1647,6 +1647,10 @@ absl::StatusOr<ChangeStreamQueryValidator::ChangeStreamMetadata>
 QueryEngine::TryGetChangeStreamMetadata(const Query& query,
                                         const Schema* schema,
                                         bool in_read_write_txn) {
+  // Without change streams no query can read one, so do not analyze it twice.
+  if (schema->change_streams().empty()) {
+    return ChangeStreamQueryValidator::ChangeStreamMetadata();
+  }
   const absl::Time start_time = absl::Now();
   Query local_query;
   NormalizeParameterNames(schema, query, &local_query);
