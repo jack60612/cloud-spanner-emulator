@@ -84,6 +84,27 @@ TEST_F(LockManagerTest, ConcurrentTransactionIsAborted) {
   EXPECT_TRUE(lh2->IsAborted());
 }
 
+TEST_F(LockManagerTest, ConcurrentTransactionWaitsForActiveTransaction) {
+  std::unique_ptr<LockHandle> lh1 =
+      manager()->CreateHandle(TransactionID(1),
+                              /*try_abort_fn=*/nullptr, TransactionPriority(1));
+  std::unique_ptr<LockHandle> lh2 =
+      manager()->CreateHandle(TransactionID(2),
+                              /*try_abort_fn=*/nullptr, TransactionPriority(1));
+
+  lh1->EnqueueLock(request());
+  GOOGLESQL_EXPECT_OK(lh1->Wait());
+
+  // The active transaction finishes shortly after the second one arrives.
+  std::thread finish([&] {
+    absl::SleepFor(absl::Milliseconds(10));
+    lh1->UnlockAll();
+  });
+  lh2->EnqueueLock(request());
+  GOOGLESQL_EXPECT_OK(lh2->Wait());
+  finish.join();
+}
+
 TEST_F(LockManagerTest, SequentialTransactionAcquiresLock) {
   std::unique_ptr<LockHandle> lh1 =
       manager()->CreateHandle(TransactionID(1),

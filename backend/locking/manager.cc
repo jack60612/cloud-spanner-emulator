@@ -37,6 +37,17 @@ namespace spanner {
 namespace emulator {
 namespace backend {
 
+namespace {
+
+// How long a transaction waits for the active one to finish before either of
+// them is aborted. Cloud Spanner makes the second transaction wait for the
+// lock. Aborting at once makes two short transactions that overlap, and retry
+// immediately, abort each other until their clients give up. Only one
+// transaction waits at a time, so heavier contention still causes aborts.
+constexpr absl::Duration kMaxLockWait = absl::Milliseconds(100);
+
+}  // namespace
+
 std::unique_ptr<LockHandle> LockManager::CreateHandle(
     TransactionID tid, const std::function<absl::Status()>& abort_fn,
     TransactionPriority priority) {
@@ -49,6 +60,19 @@ void LockManager::EnqueueLock(LockHandle* handle, const LockRequest& request) {
   // Don't hand out locks to aborted handles.
   if (handle->IsAborted()) {
     return;
+  }
+
+  // If another transaction holds the lock, give it a chance to finish.
+  if (active_handle_ != nullptr && active_handle_->tid() != handle->tid() &&
+      !has_waiter_) {
+    has_waiter_ = true;
+    mu_.AwaitWithTimeout(absl::Condition(
+                             +[](LockHandle** active) {
+                               return *active == nullptr;
+                             },
+                             &active_handle_),
+                         kMaxLockWait);
+    has_waiter_ = false;
   }
 
   // If there is no transaction holding the lock, we grant it.

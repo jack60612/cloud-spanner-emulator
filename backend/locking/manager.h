@@ -74,6 +74,9 @@ class LockManager {
   // The currently active transaction (only one transaction can be active).
   LockHandle* active_handle_ ABSL_GUARDED_BY(mu_) = nullptr;
 
+  // Whether a transaction is waiting for the active one to finish.
+  bool has_waiter_ ABSL_GUARDED_BY(mu_) = false;
+
   // System wide monotonic clock used to provide commit and read timestamps.
   Clock* clock_;
 
